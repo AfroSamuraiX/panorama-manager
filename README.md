@@ -184,8 +184,9 @@ If you are also using the managed user service, restart it after reinstalling
 systemctl --user restart panorama
 ```
 
-On daemon startup, `pctl` reapplies `fan-lcd-percent` from your saved config,
-so configured fan-LCD speed survives daemon restarts.
+On daemon startup, `pctl` reapplies `fan-lcd-percent` and the last `pctl sleep`
+choice from your saved config, so both survive daemon restarts and the cooler
+losing power when the host shuts down.
 
 If more than one `pctl` is installed on your system, verify your shell is
 resolving the intended binary with:

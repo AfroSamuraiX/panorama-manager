@@ -1300,6 +1300,7 @@ fn cmd_sleep(state: SleepState) -> Result<()> {
         device.connect()?;
         apply_sleep_state(&mut device, &mut monitor, state_text)?;
     }
+    persist_config_field(|cfg| cfg.screen_sleep = Some(matches!(state, SleepState::On)));
 
     if matches!(state, SleepState::On) {
         println!("✓ Screen sleep mode ON — the screen will sleep after the cooler's idle timeout when the device is no longer being actively refreshed.");
@@ -1354,6 +1355,12 @@ fn cmd_config_show() -> Result<()> {
     println!("  brightness:         {}", cfg.brightness);
     println!("  keepalive-interval: {}", cfg.keepalive_interval);
     println!("  fan-lcd-percent:    {}", cfg.fan_lcd_percent);
+    let screen_sleep = match cfg.screen_sleep {
+        Some(true) => "on",
+        Some(false) => "off",
+        None => "(unset — device default)",
+    };
+    println!("  screen-sleep:       {}", screen_sleep);
     Ok(())
 }
 
@@ -1864,7 +1871,7 @@ fn execute_ipc_request(
                 match device.set_screen_config(&screen) {
                     Ok(Some(response)) => {
                         *active_screen = Some(screen.clone());
-                        send_badge_hardware_names_if_needed(device, monitor, &screen);
+                        send_full_config_if_needed(device, monitor, &screen);
                         tracing::info!(
                             "daemon: active screen updated via IPC: {}",
                             summarize_screen_config(&screen)
@@ -1873,7 +1880,7 @@ fn execute_ipc_request(
                     }
                     Ok(None) => {
                         *active_screen = Some(screen.clone());
-                        send_badge_hardware_names_if_needed(device, monitor, &screen);
+                        send_full_config_if_needed(device, monitor, &screen);
                         tracing::info!(
                             "daemon: active screen updated via IPC: {}",
                             summarize_screen_config(&screen)
@@ -1929,30 +1936,45 @@ fn summarize_screen_config(screen: &panorama_core::device::ScreenConfig) -> Stri
     )
 }
 
-fn send_badge_hardware_names_if_needed(
+/// The screen to send as a full `POST config` after a partial screen update,
+/// or `None` when the partial update is enough. Badges need the full payload
+/// for their hardware names, and a saved sleep choice needs it because
+/// `displayInSleep` is carried only there.
+fn full_config_screen(
+    screen: &panorama_core::device::ScreenConfig,
+    screen_sleep: Option<bool>,
+) -> Option<panorama_core::device::ScreenConfig> {
+    let has_badges = !screen.settings.badges.is_empty() || !screen.settings2.badges.is_empty();
+    if !has_badges && screen_sleep.is_none() {
+        return None;
+    }
+    let mut full = screen.clone();
+    if let Some(sleep) = screen_sleep {
+        full.display_in_sleep = !sleep;
+    }
+    Some(full)
+}
+
+fn send_full_config_if_needed(
     device: &mut panorama_core::device::Device,
     monitor: &mut panorama_core::metrics::SystemMonitor,
     screen: &panorama_core::device::ScreenConfig,
 ) {
-    let needs_badges = !screen.settings.badges.is_empty() || !screen.settings2.badges.is_empty();
-    if !needs_badges {
+    let cfg = panorama_core::config::load_config().unwrap_or_default();
+    let Some(full) = full_config_screen(screen, cfg.screen_sleep) else {
         return;
-    }
+    };
     let cpu_name = read_cpu_name();
     let gpu_name = read_gpu_name(monitor);
-    let brightness = panorama_core::config::load_config()
-        .unwrap_or_default()
-        .brightness;
-    if let Err(e) = device.send_full_config(screen, &cpu_name, &gpu_name, brightness, "Celsius") {
-        tracing::warn!(
-            "daemon: could not send full config with hardware names for badges: {}",
-            e
-        );
+    if let Err(e) = device.send_full_config(&full, &cpu_name, &gpu_name, cfg.brightness, "Celsius")
+    {
+        tracing::warn!("daemon: could not send full config: {}", e);
     } else {
         tracing::info!(
-            "daemon: sent badge hardware names cpu='{}' gpu='{}'",
+            "daemon: sent full config cpu='{}' gpu='{}' displayInSleep={}",
             cpu_name,
-            gpu_name
+            gpu_name,
+            full.display_in_sleep
         );
     }
 }
@@ -2197,7 +2219,7 @@ fn cmd_daemon() -> Result<()> {
         };
         match device.set_screen_config(&screen) {
             Ok(_) => {
-                send_badge_hardware_names_if_needed(&mut device, &mut monitor, &screen);
+                send_full_config_if_needed(&mut device, &mut monitor, &screen);
                 active_screen = Some(screen);
                 tracing::info!(
                     "daemon: re-applied display (mode={}, pane1 overlay={}, pane2 overlay={})",
@@ -2773,6 +2795,33 @@ mod tests {
             }
             _ => panic!("expected Display"),
         }
+    }
+
+    // --- full config -----------------------------------------------------------
+
+    use super::full_config_screen;
+    use panorama_core::device::ScreenConfig;
+
+    #[test]
+    fn full_config_not_needed_without_badges_or_saved_sleep() {
+        assert!(full_config_screen(&ScreenConfig::default(), None).is_none());
+    }
+
+    #[test]
+    fn full_config_carries_saved_sleep_inverted() {
+        let on = full_config_screen(&ScreenConfig::default(), Some(true)).unwrap();
+        assert!(!on.display_in_sleep);
+        let off = full_config_screen(&ScreenConfig::default(), Some(false)).unwrap();
+        assert!(off.display_in_sleep);
+    }
+
+    #[test]
+    fn full_config_for_badges_keeps_saved_sleep() {
+        let mut screen = ScreenConfig::default();
+        screen.settings.badges = vec!["CPU Badge".into()];
+        let full = full_config_screen(&screen, Some(false)).unwrap();
+        assert!(full.display_in_sleep);
+        assert_eq!(full.settings.badges, screen.settings.badges);
     }
 
     // --- daemon --------------------------------------------------------------

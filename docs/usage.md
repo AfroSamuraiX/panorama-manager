@@ -228,6 +228,10 @@ A running keepalive daemon keeps the device active while the host is awake, so
 this setting is most visible once refresh traffic stops — for example, when the
 daemon is stopped or the host suspends.
 
+The choice is saved as `screenSleep` in the config file. The cooler forgets it
+whenever it loses power (a host shutdown, not a reboot), so the daemon sends it
+again every time it starts.
+
 ## Media management
 
 ### `pctl upload`

@@ -9,7 +9,7 @@ It lets you upload and display media, configure brightness and fan-LCD speed, an
 While releases are in 0.x, interfaces may still change between releases.
 
 > [!WARNING]
-> **Firmware compatibility.** `panorama-manager` has only been tested against one cooler software version:
+> **Firmware compatibility.** `panorama-manager` only supports this cooler software version:
 >
 > | Component             | Version   |
 > |-----------------------|-----------|
@@ -17,9 +17,9 @@ While releases are in 0.x, interfaces may still change between releases.
 > | Hardware              | `V1.1`    |
 > | Cooler app (Android)  | `1.4`     |
 >
-> TRYX does not document the cooler's protocol, and a firmware or app update can change it without notice.
-> On any other version, commands may fail or the display may misbehave. Check yours with `pctl info`, and
-> hold off on cooler updates if you rely on this tool.
+> Newer firmware exists, but it changes how the cooler communicates with the host, and `panorama-manager`
+> does not support it. **Do not update the cooler's firmware** if you use this tool. Check your version with
+> `pctl info`.
 
 ## Supported models
 

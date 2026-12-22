@@ -22,6 +22,12 @@ pub struct Config {
     pub keepalive_interval: i32,
     #[serde(rename = "fanLcdPercent")]
     pub fan_lcd_percent: i32,
+    /// Last `pctl sleep` choice (`true` = screen sleeps while the host is
+    /// suspended). The cooler holds this only in RAM and forgets it whenever
+    /// it loses power, so the daemon re-sends it on every connect. `None`
+    /// leaves the device default untouched.
+    #[serde(rename = "screenSleep", skip_serializing_if = "Option::is_none")]
+    pub screen_sleep: Option<bool>,
 }
 
 impl Default for Config {
@@ -35,6 +41,7 @@ impl Default for Config {
             // (seconds). 10 s is too slow — the device goes silent.
             keepalive_interval: 2,
             fan_lcd_percent: 30,
+            screen_sleep: None,
         }
     }
 }
@@ -226,10 +233,30 @@ mod tests {
             brightness: 50,
             keepalive_interval: 5,
             fan_lcd_percent: 60,
+            screen_sleep: Some(true),
         };
         let json = serde_json::to_string(&cfg).unwrap();
         let parsed: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(cfg, parsed);
+    }
+
+    #[test]
+    fn config_serializes_screen_sleep_as_camel_case_only_when_set() {
+        let unset = serde_json::to_string(&Config::default()).unwrap();
+        assert!(!unset.contains("screenSleep"));
+
+        let cfg = Config {
+            screen_sleep: Some(false),
+            ..Config::default()
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert!(json.contains(r#""screenSleep":false"#));
+    }
+
+    #[test]
+    fn config_without_screen_sleep_loads_as_unset() {
+        let cfg: Config = serde_json::from_str(r#"{"brightness":75}"#).unwrap();
+        assert_eq!(cfg.screen_sleep, None);
     }
 
     #[test]

@@ -42,6 +42,10 @@
   let applying = $state(false);
   let applyMessage = $state<string | null>(null);
   let applyError = $state<string | null>(null);
+  let screenSleep = $state<boolean | null>(null);
+  let sleepSaving = $state(false);
+  let sleepMessage = $state<string | null>(null);
+  let sleepError = $state<string | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let validationMessages = $derived(validateDraft(draft));
@@ -64,6 +68,7 @@
   onMount(() => {
     void refreshStatus();
     void refreshMediaList();
+    void refreshScreenSleep();
     return () => {};
   });
 
@@ -202,6 +207,31 @@
     }
   }
 
+  async function refreshScreenSleep() {
+    try {
+      screenSleep = await invoke<boolean | null>("screen_sleep_status");
+    } catch (err) {
+      sleepError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function setScreenSleep(on: boolean) {
+    if (sleepSaving || screenSleep === on) return;
+    sleepSaving = true;
+    sleepMessage = null;
+    sleepError = null;
+    try {
+      screenSleep = await invoke<boolean | null>("set_screen_sleep", { on });
+      sleepMessage = on
+        ? "The screen turns off while the PC sleeps."
+        : "The cooler shows its standby animation while the PC sleeps.";
+    } catch (err) {
+      sleepError = err instanceof Error ? err.message : String(err);
+    } finally {
+      sleepSaving = false;
+    }
+  }
+
   function revertDraft() {
     if (!status) return;
     draft = cloneDisplay(status.display);
@@ -279,13 +309,55 @@
     </header>
 
     <section class="display-workspace">
-      <section class="panel preview-panel">
-        <div class="panel-header">
-          <h2>Preview</h2>
-          <span>Local draft only</span>
-        </div>
-        <DisplaySurface display={draft} />
-      </section>
+      <div class="preview-column">
+        <section class="panel preview-panel">
+          <div class="panel-header">
+            <h2>Preview</h2>
+            <span>Local draft only</span>
+          </div>
+          <DisplaySurface display={draft} />
+        </section>
+
+        <section class="panel sleep-panel">
+          <div class="panel-header">
+            <h2>When the PC Sleeps</h2>
+            <span>Applies immediately</span>
+          </div>
+          <div class="sleep-options" role="group" aria-label="Screen while the PC sleeps">
+            <button
+              type="button"
+              class:active={screenSleep === true}
+              aria-pressed={screenSleep === true}
+              disabled={sleepSaving || !status?.daemonAvailable}
+              onclick={() => setScreenSleep(true)}
+            >
+              {screenSleep === true ? "✓ " : ""}Screen off
+            </button>
+            <button
+              type="button"
+              class:active={screenSleep === false}
+              aria-pressed={screenSleep === false}
+              disabled={sleepSaving || !status?.daemonAvailable}
+              onclick={() => setScreenSleep(false)}
+            >
+              {screenSleep === false ? "✓ " : ""}Show standby animation
+            </button>
+          </div>
+          <small>
+            {#if screenSleep === null}
+              Not set: the cooler shows its standby animation by default.
+            {:else}
+              Saved, and sent to the cooler again whenever the daemon starts.
+            {/if}
+          </small>
+          {#if sleepMessage}
+            <small class="success-text">{sleepMessage}</small>
+          {/if}
+          {#if sleepError}
+            <small class="error-text">{sleepError}</small>
+          {/if}
+        </section>
+      </div>
 
       <aside class="panel controls-panel">
         <div class="panel-header">
@@ -612,8 +684,56 @@
     max-width: none;
   }
 
+  .preview-column {
+    display: grid;
+    min-width: 0;
+  }
+
   .preview-panel {
     min-width: 0;
+  }
+
+  .sleep-panel {
+    display: grid;
+    gap: 12px;
+  }
+
+  .sleep-panel .panel-header {
+    margin-bottom: 0;
+  }
+
+  .sleep-panel small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .sleep-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .sleep-options button {
+    border: 1px solid rgba(158, 240, 184, 0.18);
+    border-radius: 999px;
+    padding: 9px 14px;
+    background: rgba(242, 240, 234, 0.055);
+    color: var(--muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+  }
+
+  .sleep-options button.active {
+    border-color: rgba(158, 240, 184, 0.52);
+    background: rgba(158, 240, 184, 0.14);
+    color: var(--accent-strong);
+    font-weight: 800;
+  }
+
+  .sleep-options button:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
   }
 
   .controls-panel {

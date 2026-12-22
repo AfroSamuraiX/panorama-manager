@@ -2,7 +2,7 @@ use std::env;
 
 use base64::Engine;
 use panorama_core::device::{parse_fan_status, DeviceInfo};
-use panorama_core::ipc::{IpcCommand, IpcRequest, IpcResponse, IpcStatus};
+use panorama_core::ipc::{IpcCommand, IpcRequest, IpcResponse, IpcStatus, SleepPayload};
 use panorama_core::protocol::Response;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
@@ -339,6 +339,36 @@ fn apply_display(
     })
 }
 
+/// The saved `pctl sleep` choice: `Some(true)` = the screen sleeps while the
+/// host is suspended, `None` = never set (the cooler shows its standby video).
+#[tauri::command]
+fn screen_sleep_status() -> Result<Option<bool>, String> {
+    panorama_core::config::load_config()
+        .map(|cfg| cfg.screen_sleep)
+        .ok_or_else(|| {
+            format!(
+                "Config at {} is unreadable",
+                panorama_core::config::config_path().display()
+            )
+        })
+}
+
+/// Send the sleep choice through the daemon, which also saves it, and return
+/// the saved value read back from the config.
+#[tauri::command]
+fn set_screen_sleep(on: bool) -> Result<Option<bool>, String> {
+    let payload = SleepPayload {
+        state: if on { "on" } else { "off" }.to_string(),
+    };
+    let request = IpcRequest::with_payload(IpcCommand::SetSleep, &payload)
+        .map_err(|e| format!("could not build sleep IPC request: {e}"))?;
+    let Some(response) = send_ipc(request)? else {
+        return Err("Daemon IPC socket is not available".to_string());
+    };
+    ipc_expect_ok(response)?;
+    screen_sleep_status()
+}
+
 fn validate_selected_media(files: &[String]) -> Result<(), String> {
     let Some(filename) = files.first() else {
         return Ok(());
@@ -507,7 +537,9 @@ pub fn run() {
             cooling_status,
             media_list,
             media_preview,
-            apply_display
+            apply_display,
+            screen_sleep_status,
+            set_screen_sleep
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

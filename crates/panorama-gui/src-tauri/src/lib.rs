@@ -2,7 +2,9 @@ use std::env;
 
 use base64::Engine;
 use panorama_core::device::{parse_fan_status, DeviceInfo};
-use panorama_core::ipc::{IpcCommand, IpcRequest, IpcResponse, IpcStatus, SleepPayload};
+use panorama_core::ipc::{
+    IpcCommand, IpcRequest, IpcResponse, IpcStatus, SleepPayload, ValuePayload,
+};
 use panorama_core::protocol::Response;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
@@ -339,6 +341,35 @@ fn apply_display(
     })
 }
 
+/// The saved screen brightness (0-100) that the daemon applies on start.
+#[tauri::command]
+fn brightness_status() -> Result<i32, String> {
+    panorama_core::config::load_config()
+        .map(|cfg| cfg.brightness)
+        .ok_or_else(|| {
+            format!(
+                "Config at {} is unreadable",
+                panorama_core::config::config_path().display()
+            )
+        })
+}
+
+/// Send a brightness through the daemon, which also saves it, and return the
+/// saved value read back from the config.
+#[tauri::command]
+fn set_brightness(value: i32) -> Result<i32, String> {
+    if !(0..=100).contains(&value) {
+        return Err(format!("Brightness must be 0-100, got {value}"));
+    }
+    let request = IpcRequest::with_payload(IpcCommand::SetBrightness, &ValuePayload { value })
+        .map_err(|e| format!("could not build brightness IPC request: {e}"))?;
+    let Some(response) = send_ipc(request)? else {
+        return Err("Daemon IPC socket is not available".to_string());
+    };
+    ipc_expect_ok(response)?;
+    brightness_status()
+}
+
 /// The saved `pctl sleep` choice: `Some(true)` = the screen sleeps while the
 /// host is suspended, `None` = never set (the cooler shows its standby video).
 #[tauri::command]
@@ -539,7 +570,9 @@ pub fn run() {
             media_preview,
             apply_display,
             screen_sleep_status,
-            set_screen_sleep
+            set_screen_sleep,
+            brightness_status,
+            set_brightness
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

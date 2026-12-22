@@ -8,6 +8,19 @@ It lets you upload and display media, configure brightness and fan-LCD speed, an
 **Alpha.** This is still considered alpha because hardware validation is currently limited to the standard TRYX Panorama 360 AIO.
 While releases are in 0.x, interfaces may still change between releases.
 
+> [!WARNING]
+> **Firmware compatibility.** `panorama-manager` only supports this cooler software version:
+>
+> | Component             | Version   |
+> |-----------------------|-----------|
+> | Firmware              | `V1.0.11` |
+> | Hardware              | `V1.1`    |
+> | Cooler app (Android)  | `1.4`     |
+>
+> Newer firmware exists, but it changes how the cooler communicates with the host, and `panorama-manager`
+> does not support it. **Do not update the cooler's firmware** if you use this tool. Check your version with
+> `pctl info`.
+
 ## Supported models
 
 `panorama-manager` targets the TRYX Panorama family. The base Tryx Panorama 360 is hardware-verified.

@@ -1277,7 +1277,9 @@ fn apply_sleep_state(
         .map(|g| g.name)
         .unwrap_or_default();
 
-    Ok(device.send_full_config(&screen, &cpu_name, &gpu_name, brightness, "Celsius")?)
+    let response = device.send_full_config(&screen, &cpu_name, &gpu_name, brightness, "Celsius")?;
+    persist_config_field(|cfg| cfg.screen_sleep = Some(on));
+    Ok(response)
 }
 
 /// Set screen sleep mode by sending the full `POST config` payload. `on` lets
@@ -1300,7 +1302,6 @@ fn cmd_sleep(state: SleepState) -> Result<()> {
         device.connect()?;
         apply_sleep_state(&mut device, &mut monitor, state_text)?;
     }
-    persist_config_field(|cfg| cfg.screen_sleep = Some(matches!(state, SleepState::On)));
 
     if matches!(state, SleepState::On) {
         println!("✓ Screen sleep mode ON — the screen will sleep after the cooler's idle timeout when the device is no longer being actively refreshed.");
@@ -1471,11 +1472,6 @@ struct IpcValuePayload {
     value: i32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct IpcSleepPayload {
-    state: String,
-}
-
 #[derive(Debug, Deserialize)]
 struct IpcSysinfoDisplayPayload {
     items: Vec<String>,
@@ -1621,11 +1617,11 @@ fn try_ipc_set_screen_config(screen: &panorama_core::device::ScreenConfig) -> Re
 }
 
 fn try_ipc_set_sleep(state: &str) -> Result<bool> {
-    use panorama_core::ipc::{IpcCommand, IpcRequest};
+    use panorama_core::ipc::{IpcCommand, IpcRequest, SleepPayload};
 
     let request = IpcRequest::with_payload(
         IpcCommand::SetSleep,
-        &IpcSleepPayload {
+        &SleepPayload {
             state: state.to_string(),
         },
     )
@@ -1792,7 +1788,7 @@ fn execute_ipc_request(
     last_state: &mut Option<panorama_core::protocol::Response>,
 ) -> panorama_core::ipc::IpcResponse {
     use panorama_core::device::ScreenConfig;
-    use panorama_core::ipc::{IpcCommand, IpcResponse, IpcStatus};
+    use panorama_core::ipc::{IpcCommand, IpcResponse, IpcStatus, SleepPayload};
 
     match request.command {
         IpcCommand::DeviceInfo => ipc_ok(device_info),
@@ -1828,7 +1824,7 @@ fn execute_ipc_request(
             Ok(None) => ipc_bad_request("missing fan LCD payload"),
             Err(e) => ipc_bad_request(e.to_string()),
         },
-        IpcCommand::SetSleep => match request.payload_as::<IpcSleepPayload>() {
+        IpcCommand::SetSleep => match request.payload_as::<SleepPayload>() {
             Ok(Some(payload)) => match apply_sleep_state(device, monitor, &payload.state) {
                 Ok(Some(response)) => ipc_ok(&response),
                 Ok(None) => IpcResponse::new(IpcStatus::Ok),

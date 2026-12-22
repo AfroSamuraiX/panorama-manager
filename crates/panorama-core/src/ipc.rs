@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const IPC_PROTOCOL_VERSION: u8 = 1;
@@ -52,6 +52,13 @@ pub enum IpcError {
 
     #[error("IPC I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Payload of [`IpcCommand::SetSleep`]: `state` is `"on"` (the screen sleeps
+/// while the host is suspended) or `"off"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SleepPayload {
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,5 +501,13 @@ mod tests {
                 actual: 7,
             })
         ));
+    }
+
+    #[test]
+    fn sleep_payload_wire_format() {
+        let request =
+            IpcRequest::with_payload(IpcCommand::SetSleep, &SleepPayload { state: "on".into() })
+                .unwrap();
+        assert_eq!(request.payload, Some(serde_json::json!({ "state": "on" })));
     }
 }

@@ -563,8 +563,8 @@ fn cmd_brightness(value: u8) -> Result<()> {
         let mut device = Device::new();
         device.connect()?;
         device.set_brightness(value as i32)?;
+        persist_config_field(|cfg| cfg.brightness = value as i32);
     }
-    persist_config_field(|cfg| cfg.brightness = value as i32);
 
     println!("✓ Brightness set to {}", value);
     Ok(())
@@ -1467,11 +1467,6 @@ struct IpcMessagePayload {
     message: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct IpcValuePayload {
-    value: i32,
-}
-
 #[derive(Debug, Deserialize)]
 struct IpcSysinfoDisplayPayload {
     items: Vec<String>,
@@ -1564,9 +1559,9 @@ fn try_ipc_state_all() -> Result<Option<panorama_core::protocol::Response>> {
 }
 
 fn try_ipc_set_brightness(value: i32) -> Result<bool> {
-    use panorama_core::ipc::{IpcCommand, IpcRequest};
+    use panorama_core::ipc::{IpcCommand, IpcRequest, ValuePayload};
 
-    let request = IpcRequest::with_payload(IpcCommand::SetBrightness, &IpcValuePayload { value })
+    let request = IpcRequest::with_payload(IpcCommand::SetBrightness, &ValuePayload { value })
         .map_err(|e| anyhow::anyhow!("could not build brightness IPC request: {}", e))?;
     let Some(response) = send_ipc_request(request)? else {
         return Ok(false);
@@ -1576,9 +1571,9 @@ fn try_ipc_set_brightness(value: i32) -> Result<bool> {
 }
 
 fn try_ipc_set_fan_lcd(value: i32) -> Result<bool> {
-    use panorama_core::ipc::{IpcCommand, IpcRequest};
+    use panorama_core::ipc::{IpcCommand, IpcRequest, ValuePayload};
 
-    let request = IpcRequest::with_payload(IpcCommand::SetFanLcd, &IpcValuePayload { value })
+    let request = IpcRequest::with_payload(IpcCommand::SetFanLcd, &ValuePayload { value })
         .map_err(|e| anyhow::anyhow!("could not build fan LCD IPC request: {}", e))?;
     let Some(response) = send_ipc_request(request)? else {
         return Ok(false);
@@ -1788,7 +1783,7 @@ fn execute_ipc_request(
     last_state: &mut Option<panorama_core::protocol::Response>,
 ) -> panorama_core::ipc::IpcResponse {
     use panorama_core::device::ScreenConfig;
-    use panorama_core::ipc::{IpcCommand, IpcResponse, IpcStatus, SleepPayload};
+    use panorama_core::ipc::{IpcCommand, IpcResponse, IpcStatus, SleepPayload, ValuePayload};
 
     match request.command {
         IpcCommand::DeviceInfo => ipc_ok(device_info),
@@ -1806,16 +1801,24 @@ fn execute_ipc_request(
                 Err(e) => ipc_device_error(e.to_string()),
             }
         }
-        IpcCommand::SetBrightness => match request.payload_as::<IpcValuePayload>() {
+        IpcCommand::SetBrightness => match request.payload_as::<ValuePayload>() {
+            Ok(Some(payload)) if !(0..=100).contains(&payload.value) => {
+                ipc_bad_request(format!("brightness must be 0-100, got {}", payload.value))
+            }
             Ok(Some(payload)) => match device.set_brightness(payload.value) {
-                Ok(Some(response)) => ipc_ok(&response),
-                Ok(None) => IpcResponse::new(IpcStatus::Ok),
+                Ok(response) => {
+                    persist_config_field(|cfg| cfg.brightness = payload.value);
+                    match response {
+                        Some(response) => ipc_ok(&response),
+                        None => IpcResponse::new(IpcStatus::Ok),
+                    }
+                }
                 Err(e) => ipc_device_error(e.to_string()),
             },
             Ok(None) => ipc_bad_request("missing brightness payload"),
             Err(e) => ipc_bad_request(e.to_string()),
         },
-        IpcCommand::SetFanLcd => match request.payload_as::<IpcValuePayload>() {
+        IpcCommand::SetFanLcd => match request.payload_as::<ValuePayload>() {
             Ok(Some(payload)) => match device.set_fan_lcd(payload.value) {
                 Ok(Some(response)) => ipc_ok(&response),
                 Ok(None) => IpcResponse::new(IpcStatus::Ok),
@@ -2153,6 +2156,14 @@ fn cmd_daemon() -> Result<()> {
                 e
             );
         }
+    }
+    match device.set_brightness(cfg.brightness) {
+        Ok(_) => tracing::info!("daemon: applied brightness={} from config", cfg.brightness),
+        Err(e) => tracing::warn!(
+            "daemon: could not apply brightness={} from config: {}",
+            cfg.brightness,
+            e
+        ),
     }
 
     let mut monitor = SystemMonitor::new();

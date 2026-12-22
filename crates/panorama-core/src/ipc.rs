@@ -54,6 +54,13 @@ pub enum IpcError {
     Io(#[from] std::io::Error),
 }
 
+/// Payload of [`IpcCommand::SetBrightness`] and [`IpcCommand::SetFanLcd`]: a
+/// 0-100 percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValuePayload {
+    pub value: i32,
+}
+
 /// Payload of [`IpcCommand::SetSleep`]: `state` is `"on"` (the screen sleeps
 /// while the host is suspended) or `"off"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -509,5 +516,13 @@ mod tests {
             IpcRequest::with_payload(IpcCommand::SetSleep, &SleepPayload { state: "on".into() })
                 .unwrap();
         assert_eq!(request.payload, Some(serde_json::json!({ "state": "on" })));
+    }
+
+    #[test]
+    fn value_payload_wire_format() {
+        let request =
+            IpcRequest::with_payload(IpcCommand::SetBrightness, &ValuePayload { value: 60 })
+                .unwrap();
+        assert_eq!(request.payload, Some(serde_json::json!({ "value": 60 })));
     }
 }

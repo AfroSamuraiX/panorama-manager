@@ -46,6 +46,10 @@
   let sleepSaving = $state(false);
   let sleepMessage = $state<string | null>(null);
   let sleepError = $state<string | null>(null);
+  let brightness = $state<number | null>(null);
+  let brightnessDraft = $state(75);
+  let brightnessSaving = $state(false);
+  let brightnessError = $state<string | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let validationMessages = $derived(validateDraft(draft));
@@ -69,6 +73,7 @@
     void refreshStatus();
     void refreshMediaList();
     void refreshScreenSleep();
+    void refreshBrightness();
     return () => {};
   });
 
@@ -207,6 +212,30 @@
     }
   }
 
+  async function refreshBrightness() {
+    try {
+      brightness = await invoke<number>("brightness_status");
+      brightnessDraft = brightness;
+    } catch (err) {
+      brightnessError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function commitBrightness() {
+    if (brightnessSaving || brightnessDraft === brightness) return;
+    brightnessSaving = true;
+    brightnessError = null;
+    try {
+      brightness = await invoke<number>("set_brightness", { value: brightnessDraft });
+      brightnessDraft = brightness;
+    } catch (err) {
+      brightnessError = err instanceof Error ? err.message : String(err);
+      if (brightness !== null) brightnessDraft = brightness;
+    } finally {
+      brightnessSaving = false;
+    }
+  }
+
   async function refreshScreenSleep() {
     try {
       screenSleep = await invoke<boolean | null>("screen_sleep_status");
@@ -318,11 +347,29 @@
           <DisplaySurface display={draft} />
         </section>
 
-        <section class="panel sleep-panel">
+        <section class="panel screen-panel">
           <div class="panel-header">
-            <h2>When the PC Sleeps</h2>
+            <h2>Screen</h2>
             <span>Applies immediately</span>
           </div>
+          <label class="field">
+            <span class="brightness-heading">
+              Brightness <strong>{brightnessDraft}%</strong>
+            </span>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              bind:value={brightnessDraft}
+              disabled={brightnessSaving || brightness === null || !status?.daemonAvailable}
+              onchange={commitBrightness}
+            />
+          </label>
+          {#if brightnessError}
+            <small class="error-text">{brightnessError}</small>
+          {/if}
+          <span class="screen-subheading">When the PC sleeps</span>
           <div class="sleep-options" role="group" aria-label="Screen while the PC sleeps">
             <button
               type="button"
@@ -693,16 +740,35 @@
     min-width: 0;
   }
 
-  .sleep-panel {
+  .screen-panel {
     display: grid;
     gap: 12px;
   }
 
-  .sleep-panel .panel-header {
+  .screen-panel .panel-header {
     margin-bottom: 0;
   }
 
-  .sleep-panel small {
+  .screen-panel input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  .screen-panel input[type="range"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.58;
+  }
+
+  .brightness-heading strong {
+    color: var(--text);
+  }
+
+  .screen-subheading {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .screen-panel small {
     color: var(--muted);
     font-size: 13px;
   }
